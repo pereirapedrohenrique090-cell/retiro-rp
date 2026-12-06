@@ -28,3 +28,5 @@
 .supplement-fields label{display:grid;gap:4px}
 .supplement-table input{width:90px}
 #supplement-plan>.card{margin-bottom:16px}
+#offer-query{flex:1;min-width:0}
+#offer-search .actions{display:flex;justify-content:flex-start}

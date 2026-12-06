@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFileSync, mkdirSync, writeFileSync, renameSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { searchOffers } from './ofertas.js'
 
 const dir = resolve(process.env.DATA_DIR || 'data')
 const password = process.env.APP_PASSWORD
@@ -31,6 +32,11 @@ createServer(async (req,res) => {
     return send(401,'Acesso restrito','text/plain')
   }
   try {
+    if (req.method === 'GET' && path === '/api/ofertas') {
+      const query = new URL(req.url, 'http://localhost').searchParams.get('q')?.trim() ?? ''
+      if (query.length < 3 || query.length > 120 || !/[\p{L}\p{N}]/u.test(query)) return send(400, '{}')
+      return send(200, JSON.stringify(await searchOffers(query)))
+    }
     if (req.method === 'GET' && assets[path]) {
       const [file,type] = assets[path]
       return send(200,readFileSync(new URL(file,import.meta.url)),type)
@@ -78,4 +84,3 @@ createServer(async (req,res) => {
     return send(500,'{}')
   }
 }).listen(Number(process.env.PORT || 3001),process.env.RENDER ? '0.0.0.0' : '127.0.0.1')
-

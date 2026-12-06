@@ -4,6 +4,8 @@ Painel para a recria de novilhas de corte em braquiária. Na primeira abertura, 
 
 Na aba **Cotação de suplementos**, informe os preços por saco e ajuste o consumo de cada produto. Use **Salvar cotação e calculadora** para manter os valores informados.
 
+A busca online consulta páginas de ofertas da AB Araújo e da Natural Kingdom para produtos integrados. Para ampliar a busca com Google Shopping Brasil, configure `SERPAPI_KEY` nas variáveis de ambiente do serviço no Render. Os detalhes técnicos dos fabricantes estão na seção **Fichas e catálogos oficiais**.
+
 ## Abrir no computador
 
 Com Node.js 24 instalado, abra o terminal nesta pasta, execute `node server.js` e acesse [127.0.0.1:3001](http://127.0.0.1:3001/). O arquivo `data/registros.json` é criado no primeiro salvamento. O servidor local é acessível apenas neste computador.
@@ -33,4 +35,3 @@ No Power BI Desktop, importe os arquivos como Texto/CSV com delimitador ponto e 
 - **Custos** acumulam suplementação registrada e despesas alimentares, operacionais e de aquisição até hoje. O custo por kg ganho usa o custo operacional com alimentação dividido pelo ganho acumulado medido. Como os custos são acumulados, lance os custos do mesmo período das pesagens para interpretar o indicador.
 - **Comparação de suplementos** usa consumo, preço e GMD assumido por produto, aplicados ao lote atual pelo prazo da projeção. As quantidades de exemplo são entradas de simulação. Preencha as quantidades e o teor de proteína conforme o produto e o manejo real.
 - **Venda** estima o peso futuro pelo peso médio atual mais GMD × dias. A receita usa o preço informado por kg vivo. O resultado deduz os custos acumulados, o suplemento futuro escolhido e outros custos futuros informados.
-

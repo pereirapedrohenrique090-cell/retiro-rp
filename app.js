@@ -147,6 +147,40 @@ const quoteFields = [
 ]
 const supplementInput = (key,label,value,min,step,required=false) =>
  '<input type="number" name="'+key+'" aria-label="'+esc(label)+'" value="'+esc(value)+'" '+(min!==''?'min="'+min+'" ':'')+'step="'+step+'" '+(required?'required':'')+'>'
+const officialSources = [
+ ['Nutroeste · Nutromil','https://www.nutroeste.com.br/nutromil'],
+ ['Nutroeste · Nutromil Engorda','https://www.nutroeste.com.br/nutromil-engorda'],
+ ['Cargill/Nutron · Probeef','https://www.cargill.com.br/pt_BR/2026/probeefilp'],
+ ['Tortuga · Linha Fosbovi para bovinos de corte','https://www.dsm-firmenich.com/tortuga/pt_BR/products-and-programs/categories/beef-cattle.html'],
+ ['Premix · PSAI Águas Fator P','https://premix.com.br/linha-psai-e-races-gado-de-corte-pasto-psai-aguas-fator-p/'],
+ ['Algomix · Hypermix 25','https://algomix.com.br/produto/hypermix-25-proteico-energetico/']
+]
+const safeLink = url => {
+ try { return new URL(url).protocol==='https:' ? esc(url) : '' } catch { return '' }
+}
+const externalLink = (label,url) => {
+ const href=safeLink(url)
+ return href ? '<a target="_blank" rel="noopener noreferrer" href="'+href+'">'+esc(label)+'</a>' : esc(label)
+}
+const checkedDate = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'})
+let liveOffers=[], offerQuery='', offerStatus='', offerSearchVersion=0
+function offerTable(offers,kind) {
+ if(!offers.length) return ''
+ const rows=offers.map((offer,i)=>{
+  const prefix=kind+'-'+i+'-'
+  const source=externalLink(offer.seller,offer.url)+' · '+esc(offer.source)
+  const date=Number.isFinite(Date.parse(offer.checkedAt)) ? checkedDate.format(new Date(offer.checkedAt)) : '—'
+  return '<tr data-offer-kind="'+kind+'" data-offer-index="'+i+'"><th scope="row">'+externalLink(offer.title,offer.url)+
+   '</th><td>'+source+'<br><small>'+date+'</small></td>'+
+   quoteFields.map(([key,label,min,step])=>'<td>'+supplementInput(prefix+key,offer.title+' · '+offer.seller+' · '+label,offer[key],min,step)+'</td>').join('')+
+   '<td data-offer-result></td>'.repeat(6)+'<td>'+
+   (kind==='live'?btn('Adicionar à cotação','save-offer',kind,i):'')+
+   btn('Usar na calculadora','use-offer',kind,i)+'</td></tr>'
+ }).join('')
+ return '<div class="table supplement-table"><table><thead><tr>'+
+  ['Produto','Loja e consulta',...quoteFields.map(([,label])=>label),'R$/kg','Animal/dia','Animal/30 dias','Lote/dia','Lote/30 dias','Lote no período','Ações'].map(label=>'<th scope="col">'+label+'</th>').join('')+
+  '</tr></thead><tbody>'+rows+'</tbody></table></div>'
+}
 function supplementView() {
  const saved = data.supplementPlan
  const rows = supplementProducts.map(([product,bag,rate,reference,note],i)=>{
@@ -155,30 +189,45 @@ function supplementView() {
    quoteFields.map(([key,label,min,step])=>'<td>'+supplementInput(i+'-'+key,product+' — '+label,quote[key],min,step)+'</td>').join('')+
    '<td data-quote-result></td>'.repeat(5)+'</tr>'
  }).join('')
- return '<form id="supplement-plan"><section class="card"><h2>Lote e período</h2><div class="supplement-fields">'+
+ return '<section class="card"><h2>Buscar preços online</h2><form id="offer-search"><label for="offer-query">Produto, marca ou tipo de suplemento</label><div class="actions">'+
+ '<input id="offer-query" name="q" required minlength="3" maxlength="120" placeholder="Ex.: proteico energético" value="'+esc(offerQuery)+'"><button class="primary">Buscar ofertas</button></div></form>'+
+ '<p class="muted">Preços anunciados. Confira frete, disponibilidade e condições de compra na loja.</p><p id="offer-status" role="status">'+esc(offerStatus)+'</p></section>'+
+ '<form id="supplement-plan"><section class="card"><h2>Lote e período</h2><div class="supplement-fields">'+
  planFields.slice(0,3).map(([key,label,value,min,step])=>'<label>'+label+supplementInput(key,label,saved?.values[key]??value,min,step,true)+'</label>').join('')+
  '</div><div class="actions">'+btn('30 dias','supplement-period','30')+btn('90 dias','supplement-period','90')+'</div></section>'+
+ '<section id="live-offers" class="card" '+(liveOffers.length?'':'hidden')+'><h2>Ofertas encontradas</h2><p class="muted">A taxa inicial usa a simulação da calculadora. Ajuste o preço, a embalagem e o consumo de cada oferta conforme o anúncio e o rótulo.</p>'+
+ '<div id="live-offer-table">'+offerTable(liveOffers,'live')+'</div></section>'+
+ (saved?.onlineQuotes?.length?'<section class="card"><h2>Ofertas adicionadas</h2>'+offerTable(saved.onlineQuotes,'saved')+'</section>':'')+
  '<section class="card"><h2>Cotações por produto</h2><p class="muted">Informe o preço da revenda para calcular. As taxas iniciais são premissas editáveis de planejamento. Confira o consumo e a embalagem no rótulo.</p>'+
- '<div class="table supplement-table"><table><thead><tr>'+
+ '<div id="manual-quotes" class="table supplement-table"><table><thead><tr>'+
  ['Marca e produto','Referência anterior por saco',...quoteFields.map(([,label])=>label),'R$/kg','R$/animal/dia','R$/lote/dia','Lote em 30 dias','Lote no período'].map(label=>'<th scope="col">'+label+'</th>').join('')+
  '</tr></thead><tbody>'+rows+'</tbody></table></div><p id="supplement-cheapest" role="status"></p></section>'+
  '<section class="card"><h2>Calculadora de custos</h2><div class="supplement-fields">'+
  planFields.slice(3).map(([key,label,value,min,step])=>'<label>'+label+supplementInput(key,label,saved? saved.values[key]:value,min,step)+'</label>').join('')+
  '</div><p class="muted">O consumo é calculado sobre o peso inicial. O custo por kg de ganho adicional desconta o mineral substituído e exige ganho adicional positivo.</p>'+
  '<div id="supplement-results" aria-live="polite"></div></section>'+
- '<div class="actions"><button class="primary">Salvar cotação e calculadora</button></div></form>'
+ '<div class="actions"><button class="primary">Salvar cotação e calculadora</button></div></form>'+
+ '<section class="card"><h2>Fichas e catálogos oficiais</h2><ul>'+officialSources.map(([label,url])=>'<li>'+externalLink(label,url)+'</li>').join('')+'</ul></section>'
 }
 const productOf = (...values) => values.includes(null) ? null : values.reduce((a,b)=>a*b,1)
 const ratio = (a,b) => a!=null && b>0 ? a/b : null
+function readSupplementNumber(form,key) {
+ const input = form.elements.namedItem(key)
+ return input?.validity.valid && Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null
+}
+const readQuote = (form,prefix) => Object.fromEntries(quoteFields.map(([key])=>[key,readSupplementNumber(form,prefix+key)]))
 function supplementValues(form) {
- const read = key => {
-  const input = form.elements.namedItem(key)
-  return input.validity.valid && Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null
- }
  return {
-  values:Object.fromEntries(planFields.map(([key])=>[key,read(key)])),
-  quotes:supplementProducts.map((_,i)=>Object.fromEntries(quoteFields.map(([key])=>[key,read(i+'-'+key)])))
+  values:Object.fromEntries(planFields.map(([key])=>[key,readSupplementNumber(form,key)])),
+  quotes:supplementProducts.map((_,i)=>readQuote(form,i+'-')),
+  onlineQuotes:(data.supplementPlan?.onlineQuotes??[]).map((offer,i)=>({...offer,...readQuote(form,'saved-'+i+'-')}))
  }
+}
+function quoteCosts(quote,weight,heads,period) {
+ const perKg=ratio(quote.price,quote.bag)
+ const perHead=productOf(perKg,weight,quote.rate,0.01)
+ const perLot=productOf(perHead,heads)
+ return {perKg,perHead,perLot,total:productOf(perLot,period)}
 }
 function updateSupplementResults(form) {
  const {values,quotes} = supplementValues(form)
@@ -194,17 +243,20 @@ function updateSupplementResults(form) {
  const mineralCost = productOf(mineral??0,heads,period)
  const finalGain = productOf(gmd,period)
  const kg = value => value==null ? '—' : num(value)+' kg'
- const rows = form.querySelectorAll('tbody tr')
+ const rows = form.querySelectorAll('#manual-quotes tbody tr')
  const totals = quotes.map((quote,i)=>{
-  const perKg = ratio(quote.price,quote.bag)
-  const perHead = productOf(perKg,weight,quote.rate,0.01)
-  const perLot = productOf(perHead,heads)
-  const total = productOf(perLot,period)
+  const {perKg,perHead,perLot,total} = quoteCosts(quote,weight,heads,period)
   const cells = rows[i].querySelectorAll('[data-quote-result]')
   const amounts = [perKg,perHead,perLot,productOf(perLot,30),total]
   amounts.forEach((value,j)=>{cells[j].textContent=money(value)})
   return total
  })
+ for(const row of form.querySelectorAll('[data-offer-kind]')){
+  const quote=readQuote(form,row.dataset.offerKind+'-'+row.dataset.offerIndex+'-')
+  const {perKg,perHead,perLot,total}=quoteCosts(quote,weight,heads,period)
+  const amounts=[perKg,perHead,productOf(perHead,30),perLot,productOf(perLot,30),total]
+  row.querySelectorAll('[data-offer-result]').forEach((cell,i)=>{cell.textContent=money(amounts[i])})
+ }
  const minimum = Math.min(...totals.filter(total=>total!=null))
  const cheapest = supplementProducts.filter((_,i)=>totals[i]===minimum).map(([name])=>name)
  $('supplement-cheapest').textContent = cheapest.length ? 'Menor custo no período entre os preços informados · '+cheapest.join(', ')+' · '+money(minimum) : ''
@@ -407,6 +459,25 @@ document.addEventListener('click',async e=>{
   form.elements.namedItem('period').value=key
   updateSupplementResults(form)
  }
+ if(action==='use-offer' || action==='save-offer'){
+  const form=$('supplement-plan')
+  const quote=readQuote(form,key+'-'+row+'-')
+  if(action==='use-offer'){
+   for(const [field,value] of Object.entries(quote)) form.elements.namedItem(field).value=value??''
+   updateSupplementResults(form)
+   $('supplement-results').closest('section').scrollIntoView({block:'start'})
+  }else{
+   const offer=liveOffers[Number(row)]
+   if(!offer || !form.reportValidity())return
+   const plan=supplementValues(form)
+   if(plan.onlineQuotes.some(saved=>saved.url===offer.url && saved.checkedAt===offer.checkedAt && saved.price===quote.price && saved.bag===quote.bag && saved.rate===quote.rate)){
+    $('status').textContent='Esta oferta já está na cotação.'
+    return
+   }
+   plan.onlineQuotes.push({...offer,...quote})
+   await save({...data,supplementPlan:plan})
+  }
+ }
  if(action==='reset'&&confirm('Excluir todos os registros da demonstração e começar com um cadastro vazio?')) await save({...empty(),supplementPlan:data.supplementPlan})
  if(action==='delete'){
   if(key==='animals'&&data.weights.some(w=>w.animal===row)){alert('Exclua as pesagens deste animal antes de excluir o cadastro.');return}
@@ -424,6 +495,37 @@ document.addEventListener('input',e=>{
  if(e.target.form?.id==='supplement-plan') updateSupplementResults(e.target.form)
 })
 document.addEventListener('submit',async e=>{
+ if(e.target.id==='offer-search'){
+  e.preventDefault()
+  const query=$('offer-query').value.trim()
+  if(query.length<3)return
+  const request=++offerSearchVersion
+  offerQuery=query
+  offerStatus='Consultando anúncios…'
+  $('offer-status').textContent=offerStatus
+  try{
+   const response=await fetch('/api/ofertas?'+new URLSearchParams({q:query}))
+   if(!response.ok)throw Error()
+   const result=await response.json()
+   if(request!==offerSearchVersion)return
+   const rate=page==='quotes' ? readSupplementNumber($('supplement-plan'),'rate') : 0.3
+   liveOffers=result.offers.map(offer=>({...offer,rate}))
+   offerStatus=liveOffers.length ? liveOffers.length+' oferta(s) encontrada(s).' : 'Nenhum preço disponível para esta busca nas fontes consultadas.'
+   if(result.failed)offerStatus+=' Uma ou mais fontes não responderam.'
+   if(!result.shoppingEnabled)offerStatus+=' Busca limitada às lojas integradas. Google Shopping ainda não conectado.'
+  }catch{
+   if(request!==offerSearchVersion)return
+   liveOffers=[]
+   offerStatus='Falha ao buscar ofertas. Tente novamente.'
+  }
+  if(page==='quotes'){
+   $('offer-status').textContent=offerStatus
+   $('live-offers').hidden=!liveOffers.length
+   $('live-offer-table').innerHTML=offerTable(liveOffers,'live')
+   updateSupplementResults($('supplement-plan'))
+  }
+  return
+ }
  if(e.target.id!=='supplement-plan')return
  e.preventDefault()
  if(!busy) await save({...data,supplementPlan:supplementValues(e.target)})
@@ -452,4 +554,3 @@ try {
  $('status').textContent=record.data?'Registros carregados':'Demonstração'
  render()
 } catch { $('status').textContent='Falha ao carregar os registros. Recarregue a página.' }
-

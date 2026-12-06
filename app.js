@@ -94,17 +94,13 @@ function sale(m) {
  grid([card('Peso na venda por cabeça',weight==null?'—':num(weight)+' kg'),card('Receita do lote',money(revenue)),card('Custo total projetado',money(cost),'Acumulado + suplemento + outros futuros'),card('Resultado projetado',money(revenue==null?null:revenue-cost))])+
  '<section class="card"><h2>Mineral e proteinado</h2><p class="muted">Cenários em '+s.days+' dias para '+heads+' cabeças. O saldo incremental considera apenas o valor do ganho projetado e o custo do suplemento.</p><div class="table"><table><thead><tr><th>Produto</th><th>Por cabeça/dia</th><th>GMD assumido</th><th>Ganho do lote</th><th>Custo do lote</th><th>Suplemento/kg ganho</th><th>Saldo incremental</th></tr></thead><tbody>'+forecasts.join('')+'</tbody></table></div></section>'
 }
-function draw() {
- const canvas=$('trend')
- if (!canvas) return
- const byDate=Map.groupBy(data.weights,w=>w.date)
- const points=[...byDate].sort(([a],[b])=>a.localeCompare(b)).map(([d,w])=>[d,sum(w,x=>x.kg)/w.length,w.length])
- $('chart-detail').textContent=points.length ? points.map(([d,v,n])=>fmtDate(d)+' · '+num(v)+' kg ('+n+')').join('  |  ') : 'Sem pesagens registradas.'
+const weightPoints = weights => [...Map.groupBy(weights,w=>w.date)].sort(([a],[b])=>a.localeCompare(b)).map(([d,w])=>[d,sum(w,x=>x.kg)/w.length,w.length])
+function drawLine(canvas,points,zero=false) {
  const w=canvas.clientWidth,h=180,dpr=devicePixelRatio
  canvas.width=w*dpr; canvas.height=h*dpr
  const c=canvas.getContext('2d'); c.scale(dpr,dpr); c.font='11px system-ui'
  if (!points.length) return
- const min=Math.min(...points.map(p=>p[1]))-5,max=Math.max(...points.map(p=>p[1]))+5
+ const min=zero?0:Math.min(...points.map(p=>p[1]))-5,max=Math.max(...points.map(p=>p[1]))+5
  const top=10,bottom=150,left=42,right=w-12
  for(let i=0;i<4;i++){
   const y=top+(bottom-top)*i/3
@@ -118,6 +114,18 @@ function draw() {
  for(const [x,y] of coords){c.beginPath();c.arc(x,y,4,0,Math.PI*2);c.fillStyle='#895c40';c.fill()}
  c.fillStyle='#694e3e'; c.fillText(fmtDate(points[0][0]),left,172)
  if(span){c.textAlign='right'; c.fillText(fmtDate(points.at(-1)[0]),right,172)}
+}
+function draw() {
+ const trend=$('trend')
+ if(trend){
+  const points=weightPoints(data.weights)
+  $('chart-detail').textContent=points.length ? points.map(([d,v,n])=>fmtDate(d)+' · '+num(v)+' kg ('+n+')').join('  |  ') : 'Sem pesagens registradas.'
+  drawLine(trend,points)
+ }
+ const reportTrend=$('report-trend')
+ if(reportTrend)drawLine(reportTrend,JSON.parse(reportTrend.dataset.points),true)
+ const pie=$('cost-pie')
+ if(pie)drawCostPie(pie)
 }
 const supplementProducts = [
  ['Nutroeste · Nutromil',30,0.3,46.59,'Histórico de jul/2024'],
@@ -303,6 +311,65 @@ function chart(title, rows, format=num) {
  return '<section class="card"><h2>'+title+'</h2>'+
  (rows.map(([label,value])=>bar(label,Math.abs(value),max,format(value))).join('')||'<p class="muted">Sem registros para exibir.</p>')+'</section>'
 }
+const costComposition = m => [
+ ['Alimentação',m.food,'#576640'],
+ ['Operacional sem alimentação',Math.max(0,m.operating-m.food),'#875338'],
+ ['Aquisição individual',m.individualAcquisition,'#be9050'],
+ ['Aquisição do lote',m.lotAcquisition,'#535f79']
+]
+function drawCostPie(canvas) {
+ const ctx=canvas.getContext('2d')
+ const rows=JSON.parse(canvas.dataset.costs)
+ const total=sum(rows,([,value])=>value)
+ const center=canvas.width/2, radius=center-4
+ let start=-Math.PI/2
+ ctx.clearRect(0,0,canvas.width,canvas.height)
+ for(const [,value,color] of rows){
+  if(value<=0)continue
+  const end=start+value/total*2*Math.PI
+  ctx.beginPath()
+  ctx.moveTo(center,center)
+  ctx.arc(center,center,radius,start,end)
+  ctx.closePath()
+  ctx.fillStyle=color
+  ctx.fill()
+  start=end
+ }
+}
+function compositionChart(m) {
+ const rows=costComposition(m)
+ const total=sum(rows,([,value])=>value)
+ return '<section class="card"><h2>Composição do custo acumulado</h2>'+
+ (total>0?'<div class="composition-layout"><canvas id="cost-pie" width="300" height="300" role="img" aria-label="Gráfico de pizza dos custos. Veja os valores na tabela ao lado." data-costs="'+esc(JSON.stringify(rows))+'"></canvas>':'<p class="muted">Cadastre custos para visualizar a composição.</p><div>')+
+ '<div class="table"><table><thead><tr><th scope="col">Categoria</th><th scope="col">Valor</th><th scope="col">Participação</th></tr></thead><tbody>'+
+ rows.map(([label,value],i)=>'<tr><th scope="row"><span class="cost-swatch cost-swatch-'+i+'" aria-hidden="true"></span>'+label+'</th><td>'+money(value)+'</td><td>'+(total>0?num(value/total*100)+'%':'—')+'</td></tr>').join('')+
+ '</tbody><tfoot><tr><th scope="row">Total</th><td>'+money(total)+'</td><td>'+(total>0?'100%':'—')+'</td></tr></tfoot></table></div></div></section>'
+}
+const quoteChartUnits = {head:'R$/animal/dia',month:'R$/lote em 30 dias',period:'R$/lote no período'}
+let quoteChartUnit='head'
+function quoteComparison() {
+ const saved=data.supplementPlan
+ const defaults=Object.fromEntries(planFields.map(([key,,value])=>[key,value]))
+ const {heads,weight,period}=saved?.values ?? defaults
+ const entries=[
+  ...supplementProducts.flatMap(([title],i)=>saved?.quotes?.[i]?.price!=null?[{title,...saved.quotes[i]}]:[]),
+  ...(saved?.onlineQuotes??[])
+ ].map(offer=>{
+  const {perHead,perLot,total}=quoteCosts(offer,weight,heads,period)
+  return {offer,head:perHead,month:productOf(perLot,30),period:total}
+ })
+ const metric=row=>row[quoteChartUnit]
+ const ordered=entries.filter(row=>metric(row)!=null).sort((a,b)=>metric(a)-metric(b))
+ const max=Math.max(1,...ordered.map(metric))
+ const bars=ordered.map(row=>bar(row.offer.title+(row.offer.seller?' · '+row.offer.seller:''),metric(row),max,money(metric(row)))).join('')
+ return '<section class="card"><div class="toolbar"><h2>Comparação de cotações</h2><a href="#quotes">Editar cotações e premissas</a></div>'+
+ '<p class="muted">'+num(heads)+' animais · '+num(weight)+' kg de peso médio · '+num(period)+' dias</p>'+
+ '<label class="chart-unit">Medida das barras<select id="quote-chart-unit">'+Object.entries(quoteChartUnits).map(([key,label])=>'<option value="'+key+'" '+(key===quoteChartUnit?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+ (bars||'<p class="muted">Salve uma cotação com preço, peso do saco e consumo para gerar as barras.</p>')+
+ (entries.length?'<div class="table"><table><thead><tr>'+['Produto','Fonte','Preço do saco','Saco (kg)','Consumo (% PV/dia)','Animal/dia','Lote em 30 dias','Lote no período'].map(label=>'<th scope="col">'+label+'</th>').join('')+'</tr></thead><tbody>'+
+ entries.map(({offer,head,month,period})=>'<tr><th scope="row">'+esc(offer.title)+'</th><td>'+externalLink(offer.seller??'Cotação manual',offer.url)+'</td><td>'+money(offer.price)+'</td><td>'+num(offer.bag)+'</td><td>'+num(offer.rate)+'</td><td>'+money(head)+'</td><td>'+money(month)+'</td><td>'+money(period)+'</td></tr>').join('')+
+ '</tbody></table></div>':'')+'</section>'
+}
 function analytics(section,m) {
  const heads=data.animals.length
  const current=data.feeds.filter(f=>f.mode==='Registrado'&&f.start<=iso&&f.end>=iso)
@@ -315,7 +382,7 @@ function analytics(section,m) {
   animals:()=>grid([card('Animais cadastrados',num(heads)),card('Aguardam pesagem',num(heads-m.weighed.length)),card('Pesagens registradas',num(data.weights.length))])+chart('Peso mais recente por animal (kg)',m.weighed.map(a=>[a.tag+' · '+a.name,last(a)])),
   pastures:()=>grid([card('Área cadastrada',num(sum(data.pastures,p=>p.area))+' ha'),card('Animais alocados',num(data.animals.filter(a=>a.pasture).length)),card('Sem pasto atribuído',num(data.animals.filter(a=>!a.pasture).length))])+chart('Lotação por pasto (UA/ha)',data.pastures.map(p=>[p.name,pastureMetrics(p).density])),
   feeds:()=>grid([card('Períodos ativos',num(current.length)),card('Consumo ativo do lote',num(sum(current,f=>f.grams*f.heads/1000))+' kg/dia'),card('Cenários',num(scenarios.length))])+chart('Custo diário por cabeça e por produto',data.feeds.map(f=>[f.name+' · '+f.mode,headDay(f)]),money),
-  expenses:()=>chart('Composição do custo acumulado',[['Alimentação',m.food],['Operacional sem alimentação',m.operating-m.food],['Aquisição individual',m.individualAcquisition],['Aquisição do lote',m.lotAcquisition]],money),
+  expenses:()=>compositionChart(m),
   sale:()=>chart('Receita e custos projetados',[
    ...(ready?[['Receita',heads*(m.avg+s.days*s.gmd)*s.price]]:[]),
    ['Custos acumulados',m.total],['Suplementação futura',futureFeed],['Outros custos futuros',s.other]
@@ -343,10 +410,11 @@ function report() {
  const known=rows.filter(r=>r.weight!=null)
  const animalDays=sum(rows,r=>r.interval)
  const mean=known.length?sum(known,r=>r.weight)/known.length:null
- const trend=[...Map.groupBy(weights,w=>w.date)].sort(([a],[b])=>a.localeCompare(b)).map(([d,w])=>[d,sum(w,x=>x.kg)/w.length,w.length])
- const max=Math.max(1,...trend.map(([,v])=>v))
+ const trend=weightPoints(weights)
  const evolution='<section class="card report-trend"><h2>Evolução do peso médio</h2><small>kg por dia de pesagem · escala a partir de zero</small>'+
- (trend.length?'<div class="report-plot" role="list" aria-label="Peso médio por data">'+trend.map(([d,value,count])=>'<div class="report-column" role="listitem" aria-label="'+fmtDate(d)+', '+num(value)+' kg, '+count+' pesagens"><strong>'+num(value)+'</strong><meter min="0" max="'+max+'" value="'+value+'"></meter><small>'+fmtDate(d)+'</small></div>').join('')+'</div>':'<p class="muted">Sem pesagens no período.</p>')+'</section>'
+ (trend.length?'<canvas id="report-trend" role="img" aria-label="Linha de peso médio por data. Valores na tabela abaixo." data-points="'+esc(JSON.stringify(trend))+'"></canvas>'+
+ '<div class="table"><table><thead><tr><th scope="col">Data</th><th scope="col">Peso médio (kg)</th><th scope="col">Pesagens</th></tr></thead><tbody>'+
+ trend.map(([d,value,count])=>'<tr><th scope="row">'+fmtDate(d)+'</th><td>'+num(value)+'</td><td>'+num(count)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">Sem pesagens no período.</p>')+'</section>'
  const ranking=(title,items,format,theme)=>'<div class="report-ranking '+theme+'">'+chart(title,items.sort((a,b)=>b[1]-a[1]).slice(0,8),format)+'</div>'
  const detail='<section class="card report-detail"><h2>Detalhe por animal</h2><div class="table"><table><thead><tr><th>Brinco</th><th>Animal</th><th>Último peso no período</th><th>GMD no período</th><th>Aquisição</th></tr></thead><tbody>'+
  rows.map(({animal:a,weight,gain,interval})=>'<tr><td>'+esc(a.tag)+'</td><td>'+esc(a.name)+'</td><td>'+num(weight)+'</td><td>'+num(interval?gain/interval:null)+'</td><td>'+money(a.acquisition)+'</td></tr>').join('')+'</tbody></table></div></section>'
@@ -363,11 +431,12 @@ function report() {
 }
 function bi(m) {
  const panel=(key,title,body)=>'<section class="bi-panel bi-'+key+'" aria-labelledby="bi-'+key+'"><h2 id="bi-'+key+'">'+title+'</h2>'+body+'</section>'
- return '<nav class="bi-jump" aria-label="Painéis desta aba">'+[['overview','Resumo'],['animals','Rebanho'],['pastures','Pastagens'],['feeds','Suplementação'],['expenses','Custos'],['sale','Venda']].map(([key,label])=>btn(label,'jump',key)).join('')+'</nav>'+
+ return '<nav class="bi-jump" aria-label="Painéis desta aba">'+[['overview','Resumo'],['animals','Rebanho'],['pastures','Pastagens'],['feeds','Suplementação'],['quotes','Cotações'],['expenses','Custos'],['sale','Venda']].map(([key,label])=>btn(label,'jump',key)).join('')+'</nav>'+
  panel('overview','Resumo da fazenda',report())+
  panel('animals','Rebanho e pesagens',analytics('animals',m)+table('animals','Cadastro do lote')+table('weights','Histórico de pesagens'))+
  panel('pastures','Pastagens',analytics('pastures',m)+table('pastures','Áreas de pastejo',[['UA/ha',p=>num(pastureMetrics(p).density)]]))+
  panel('feeds','Suplementação',analytics('feeds',m)+table('feeds','Manejo e cenários',[['Custo diário por cabeça',f=>money(headDay(f))]]))+
+ panel('quotes','Cotações de suplementos',quoteComparison())+
  panel('expenses','Custos e aquisição',analytics('expenses',m)+costs(m))+
  panel('sale','Projeção de venda',analytics('sale',m)+sale(m))+
  '<section class="card bi-export"><h2>Dados para Power BI</h2><p class="muted">Exporte uma tabela por vez. No Power BI Desktop, use Obter dados → Texto/CSV e selecione ponto e vírgula e localidade Português (Brasil). Importe IDs e brincos como texto.</p><div class="export-actions">'+Object.entries(datasets).map(([key,label])=>btn('CSV · '+label,'export',key)).join('')+'</div></section>'
@@ -537,6 +606,12 @@ document.addEventListener('submit',async e=>{
  if(!busy) await save({...data,supplementPlan:supplementValues(e.target)})
 })
 document.addEventListener('change',e=>{
+ if(e.target.id==='quote-chart-unit'){
+  quoteChartUnit=e.target.value
+  render()
+  $('quote-chart-unit').focus({preventScroll:true})
+  return
+ }
  if(e.target.id!=='report-period'&&e.target.id!=='report-pasture')return
  reportPeriod=$('report-period').value
  reportPasture=$('report-pasture').value

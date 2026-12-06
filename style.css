@@ -24,3 +24,7 @@
 @media(max-width:1150px){.report-charts{grid-template-columns:repeat(2,minmax(0,1fr))}.report-charts>div:first-child{grid-column:1/-1}}
 @media(max-width:620px){.report-layout,.report-charts{grid-template-columns:minmax(0,1fr)}}
 .brand-avatar{display:block;flex:0 0 42px;border:1px solid #d2b48c;border-radius:50%;object-fit:cover}
+.supplement-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px}
+.supplement-fields label{display:grid;gap:4px}
+.supplement-table input{width:90px}
+#supplement-plan>.card{margin-bottom:16px}

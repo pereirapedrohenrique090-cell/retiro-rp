@@ -1,6 +1,6 @@
 
 const $ = id => document.getElementById(id)
-const pages = {dashboard:'Visão geral',animals:'Animais e pesagens',pastures:'Pastagens',feeds:'Suplementação',expenses:'Custos',sale:'Simulação e venda',bi:'Gráficos e tabelas'}
+const pages = {dashboard:'Visão geral',animals:'Animais e pesagens',pastures:'Pastagens',feeds:'Suplementação',quotes:'Cotação de suplementos',expenses:'Custos',sale:'Simulação e venda',bi:'Gráficos e tabelas'}
 const iso = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date())
 const date = offset => new Date(Date.parse(iso)+offset*86400000).toISOString().slice(0,10)
 const id = () => crypto.randomUUID()
@@ -16,8 +16,8 @@ const schema = {
 }
 const seed = () => {
  const pastures = [{id:id(),name:'Pasto principal',grass:'Braquiária',area:12}]
- const animals = Array.from({length:13},(_,i)=>({id:id(),tag:String(i+1).padStart(3,'0'),name:'Novilha '+(i+1),pasture:pastures[0].id,acquisition:1820+i*30}))
- const weights = animals.flatMap((a,i)=>[{id:id(),animal:a.id,date:date(-30),kg:300+i},{id:id(),animal:a.id,date:iso,kg:313+i}])
+ const animals = Array.from({length:15},(_,i)=>({id:id(),tag:String(i+1).padStart(3,'0'),name:'Novilha '+(i+1),pasture:pastures[0].id,acquisition:1820+i*30}))
+ const weights = animals.flatMap((a,i)=>[{id:id(),animal:a.id,date:date(-30),kg:300+i},{id:id(),animal:a.id,date:iso,kg:320}])
  const feed = {id:id(),name:'Sal mineral',kind:'Mineral',grams:80,price:4,protein:0,start:date(-30),end:date(-1),heads:13,mode:'Registrado',gmd:0.43}
  return {demo:true,animals,weights,pastures,feeds:[feed,{...feed,id:id(),name:'Proteinado',kind:'Proteinado',grams:250,price:5,protein:30,mode:'Simulação',gmd:0.60}],expenses:[{id:id(),name:'Manejo do pasto',kind:'Operacional',date:date(-20),value:350}],sale:{days:90,gmd:0.55,price:12,feed:feed.id,other:500}}
 }
@@ -119,6 +119,109 @@ function draw() {
  c.fillStyle='#694e3e'; c.fillText(fmtDate(points[0][0]),left,172)
  if(span){c.textAlign='right'; c.fillText(fmtDate(points.at(-1)[0]),right,172)}
 }
+const supplementProducts = [
+ ['Nutroeste · Nutromil',30,0.3,46.59,'Histórico de jul/2024'],
+ ['Nutroeste · Nutromil Engorda',30,0.45,43.50,'Histórico de jul/2024'],
+ ['Algomix · Hypermix 25',20,0.3,94.90,'Anúncio não confirmado localmente'],
+ ['Tortuga · Fosbovi 25',30,0.3,270.54,'Anúncio mensal não confirmado localmente'],
+ ['Tortuga · Fosbovi 25M',30,0.3,152.38,'Anúncio não confirmado localmente'],
+ ['Premix · PSAI Águas Fator P',null,0.3,null,'Sob consulta'],
+ ['Nutron/Cargill · Probeef',null,0.3,null,'Sob consulta'],
+ ['Kamby · Proteico Energético Águas',null,0.3,null,'Sob consulta']
+]
+const planFields = [
+ ['heads','Animais',15,'1','1'],
+ ['weight','Peso médio inicial (kg)',320,'0.01','any'],
+ ['period','Período (dias)',30,'1','1'],
+ ['rate','Consumo (% do PV por dia)',0.3,'0.001','any'],
+ ['price','Preço por saco (R$)',null,'0','0.01'],
+ ['bag','Peso do saco (kg)',null,'0.01','any'],
+ ['gmd','GMD com suplemento (kg/animal/dia)',null,'','any'],
+ ['baseline','GMD de referência (kg/animal/dia)',null,'','any'],
+ ['mineral','Custo do mineral substituído (R$/animal/dia)',0,'0','any']
+]
+const quoteFields = [
+ ['price','Preço por saco (R$)', '0','0.01'],
+ ['bag','Peso do saco (kg)','0.01','any'],
+ ['rate','Consumo (% PV/dia)','0.001','any']
+]
+const supplementInput = (key,label,value,min,step,required=false) =>
+ '<input type="number" name="'+key+'" aria-label="'+esc(label)+'" value="'+esc(value)+'" '+(min!==''?'min="'+min+'" ':'')+'step="'+step+'" '+(required?'required':'')+'>'
+function supplementView() {
+ const saved = data.supplementPlan
+ const rows = supplementProducts.map(([product,bag,rate,reference,note],i)=>{
+  const quote = saved?.quotes?.[i] ?? {bag,rate}
+  return '<tr><th scope="row">'+esc(product)+'</th><td>'+esc(reference==null?note:money(reference)+' · '+note)+'</td>'+
+   quoteFields.map(([key,label,min,step])=>'<td>'+supplementInput(i+'-'+key,product+' — '+label,quote[key],min,step)+'</td>').join('')+
+   '<td data-quote-result></td>'.repeat(5)+'</tr>'
+ }).join('')
+ return '<form id="supplement-plan"><section class="card"><h2>Lote e período</h2><div class="supplement-fields">'+
+ planFields.slice(0,3).map(([key,label,value,min,step])=>'<label>'+label+supplementInput(key,label,saved?.values[key]??value,min,step,true)+'</label>').join('')+
+ '</div><div class="actions">'+btn('30 dias','supplement-period','30')+btn('90 dias','supplement-period','90')+'</div></section>'+
+ '<section class="card"><h2>Cotações por produto</h2><p class="muted">Informe o preço da revenda para calcular. As taxas iniciais são premissas editáveis de planejamento. Confira o consumo e a embalagem no rótulo.</p>'+
+ '<div class="table supplement-table"><table><thead><tr>'+
+ ['Marca e produto','Referência anterior por saco',...quoteFields.map(([,label])=>label),'R$/kg','R$/animal/dia','R$/lote/dia','Lote em 30 dias','Lote no período'].map(label=>'<th scope="col">'+label+'</th>').join('')+
+ '</tr></thead><tbody>'+rows+'</tbody></table></div><p id="supplement-cheapest" role="status"></p></section>'+
+ '<section class="card"><h2>Calculadora de custos</h2><div class="supplement-fields">'+
+ planFields.slice(3).map(([key,label,value,min,step])=>'<label>'+label+supplementInput(key,label,saved? saved.values[key]:value,min,step)+'</label>').join('')+
+ '</div><p class="muted">O consumo é calculado sobre o peso inicial. O custo por kg de ganho adicional desconta o mineral substituído e exige ganho adicional positivo.</p>'+
+ '<div id="supplement-results" aria-live="polite"></div></section>'+
+ '<div class="actions"><button class="primary">Salvar cotação e calculadora</button></div></form>'
+}
+const productOf = (...values) => values.includes(null) ? null : values.reduce((a,b)=>a*b,1)
+const ratio = (a,b) => a!=null && b>0 ? a/b : null
+function supplementValues(form) {
+ const read = key => {
+  const input = form.elements.namedItem(key)
+  return input.validity.valid && Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null
+ }
+ return {
+  values:Object.fromEntries(planFields.map(([key])=>[key,read(key)])),
+  quotes:supplementProducts.map((_,i)=>Object.fromEntries(quoteFields.map(([key])=>[key,read(i+'-'+key)])))
+ }
+}
+function updateSupplementResults(form) {
+ const {values,quotes} = supplementValues(form)
+ const {heads,weight,period,rate,price,bag,gmd,baseline,mineral} = values
+ const daily = productOf(weight,rate,0.01)
+ const dailyLot = productOf(daily,heads)
+ const consumed = productOf(dailyLot,period)
+ const cost = productOf(consumed,ratio(price,bag))
+ const bags = ratio(consumed,bag)
+ const wholeBags = bags==null ? null : Math.ceil(bags)
+ const gain = productOf(gmd,period,heads)
+ const additional = gmd==null || baseline==null ? null : productOf(gmd-baseline,period,heads)
+ const mineralCost = productOf(mineral??0,heads,period)
+ const finalGain = productOf(gmd,period)
+ const kg = value => value==null ? '—' : num(value)+' kg'
+ const rows = form.querySelectorAll('tbody tr')
+ const totals = quotes.map((quote,i)=>{
+  const perKg = ratio(quote.price,quote.bag)
+  const perHead = productOf(perKg,weight,quote.rate,0.01)
+  const perLot = productOf(perHead,heads)
+  const total = productOf(perLot,period)
+  const cells = rows[i].querySelectorAll('[data-quote-result]')
+  const amounts = [perKg,perHead,perLot,productOf(perLot,30),total]
+  amounts.forEach((value,j)=>{cells[j].textContent=money(value)})
+  return total
+ })
+ const minimum = Math.min(...totals.filter(total=>total!=null))
+ const cheapest = supplementProducts.filter((_,i)=>totals[i]===minimum).map(([name])=>name)
+ $('supplement-cheapest').textContent = cheapest.length ? 'Menor custo no período entre os preços informados · '+cheapest.join(', ')+' · '+money(minimum) : ''
+ $('supplement-results').innerHTML = grid([
+  card('Consumo por animal/dia',kg(daily)),
+  card('Consumo do lote/dia',kg(dailyLot)),
+  card('Consumo do lote no período',kg(consumed)),
+  card('Sacos inteiros para compra',num(wholeBags)),
+  card('Desembolso em sacos inteiros',money(productOf(wholeBags,price))),
+  card('Custo do suplemento consumido',money(cost)),
+  card('Peso final por animal',kg(weight==null || finalGain==null ? null : weight+finalGain)),
+  card('Ganho total do lote',kg(gain)),
+  card('Ganho adicional do lote',kg(additional)),
+  card('Custo por kg ganho',money(ratio(cost,gain))),
+  card('Custo líquido por kg adicional',money(ratio(cost==null || mineralCost==null ? null : cost-mineralCost,additional)))
+ ])
+}
 function render() {
  page=location.hash.slice(1)
  if(!Object.hasOwn(pages,page)) page='dashboard'
@@ -126,7 +229,7 @@ function render() {
  $('breadcrumb').textContent='Painel / '+pages[page]
  $('subtitle').textContent=page==='dashboard'?'Pesagens, lotação e custos da recria em um só lugar.':''
  $('nav').innerHTML=Object.entries(pages).map(([k,v])=>'<a href="#'+k+'" '+(k===page?'aria-current="page"':'')+'>'+v+'</a>').join('')
- $('notice').innerHTML=data.demo?'<div class="notice toolbar"><span><strong>Dados de exemplo.</strong> A demonstração começa com 13 novilhas. Pesos, área, consumo e valores são simulados.</span>'+btn('Começar meus registros','reset')+'</div>':''
+ $('notice').innerHTML=data.demo?'<div class="notice toolbar"><span><strong>Dados de exemplo.</strong> Pesos, área, consumo e valores do cadastro são simulados.</span>'+btn('Começar meus registros','reset')+'</div>':''
  const m=getMetrics()
  const views={
   dashboard:()=>dashboard(m),
@@ -134,10 +237,12 @@ function render() {
   pastures:()=>'<p class="muted">UA = peso vivo medido ÷ 450 kg. UA/ha = UA ÷ área.</p>'+table('pastures','Áreas de pastejo',[['Cabeças',p=>pastureMetrics(p).lot.length],['Pesadas',p=>pastureMetrics(p).known.length],['UA',p=>num(pastureMetrics(p).ua)],['UA/ha',p=>num(pastureMetrics(p).density)]]),
   feeds:()=>'<p class="muted">Consumo e proteína são entradas editáveis. Use o rótulo do seu produto para preencher os dados. O custo registrado considera os dias corridos até hoje.</p>'+table('feeds','Manejo e cenários',[['kg/lote/dia',f=>num(f.grams*f.heads/1000)],['R$/cabeça/dia',f=>money(headDay(f))],['R$/lote/dia',f=>money(headDay(f)*f.heads)],['Custo do período',f=>money(f.mode==='Registrado'?feedCost(f):headDay(f)*f.heads*(days(f.start,f.end)+1))]]),
   expenses:()=>costs(m),
+  quotes:supplementView,
   sale:()=>sale(m),
   bi:()=>bi(m)
  }
- $('content').innerHTML=(['dashboard','bi'].includes(page)?'':analytics(page,m))+views[page]()
+ $('content').innerHTML=(['dashboard','bi','quotes'].includes(page)?'':analytics(page,m))+views[page]()
+ if(page==='quotes') updateSupplementResults($('supplement-plan'))
  draw()
 }
 function chart(title, rows, format=num) {
@@ -297,7 +402,12 @@ document.addEventListener('click',async e=>{
  if(action==='edit') edit(key,row)
  if(action==='export'&&Object.hasOwn(datasets,key)) exportData(key)
  if(action==='jump') $('bi-'+key)?.scrollIntoView({block:'start'})
- if(action==='reset'&&confirm('Excluir todos os registros da demonstração e começar com um cadastro vazio?')) await save(empty())
+ if(action==='supplement-period'){
+  const form=$('supplement-plan')
+  form.elements.namedItem('period').value=key
+  updateSupplementResults(form)
+ }
+ if(action==='reset'&&confirm('Excluir todos os registros da demonstração e começar com um cadastro vazio?')) await save({...empty(),supplementPlan:data.supplementPlan})
  if(action==='delete'){
   if(key==='animals'&&data.weights.some(w=>w.animal===row)){alert('Exclua as pesagens deste animal antes de excluir o cadastro.');return}
   if(!confirm('Excluir este registro?'))return
@@ -310,6 +420,14 @@ document.addEventListener('click',async e=>{
 })
 addEventListener('hashchange',()=>{if(data)render()})
 addEventListener('resize',draw)
+document.addEventListener('input',e=>{
+ if(e.target.form?.id==='supplement-plan') updateSupplementResults(e.target.form)
+})
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='supplement-plan')return
+ e.preventDefault()
+ if(!busy) await save({...data,supplementPlan:supplementValues(e.target)})
+})
 document.addEventListener('change',e=>{
  if(e.target.id!=='report-period'&&e.target.id!=='report-pasture')return
  reportPeriod=$('report-period').value

@@ -1,23 +1,25 @@
 # Retiro RP
 
-Painel para a recria de 13 novilhas de corte em braquiária. Na primeira abertura, a demonstração mostra 13 fichas fictícias, com pesos, consumos, custos e área simulados. Clique em **Começar meus registros** para limpar a demonstração e cadastrar os dados da fazenda. Essa ação apaga o conjunto de exemplo salvo, inclusive as alterações feitas nele.
+Painel para a recria de novilhas de corte em braquiária. Na primeira abertura, a demonstração mostra 15 fichas fictícias com peso atual de 320 kg por animal. Clique em **Começar meus registros** para limpar os registros de exemplo e cadastrar os dados da fazenda.
+
+Na aba **Cotação de suplementos**, informe os preços por saco e ajuste o consumo de cada produto. Use **Salvar cotação e calculadora** para manter os valores informados.
 
 ## Abrir no computador
 
 Com Node.js 24 instalado, abra o terminal nesta pasta, execute `node server.js` e acesse [127.0.0.1:3001](http://127.0.0.1:3001/). O arquivo `data/registros.json` é criado no primeiro salvamento. O servidor local é acessível apenas neste computador.
 
-No Windows em que o painel foi configurado, a tarefa **Retiro RP - servidor local** inicia o servidor ao entrar na conta e tenta reiniciá-lo se ele falhar. Para iniciá-lo manualmente, use **Executar** nessa tarefa no Agendador do Windows.
+No Windows em que o painel foi configurado, o atalho **Retiro RP** na área de trabalho inicia o servidor sob demanda e abre o navegador após verificar a resposta. A tarefa **Retiro RP - servidor local** tenta reiniciar o servidor se ele falhar. A inicialização com o Windows está desativada.
 
 ## Publicar no Render
 
 1. Envie os arquivos do projeto a um repositório Git privado, sem incluir `data/` nem credenciais.
-2. Na sua conta Render, abra **New → Blueprint** e conecte o repositório. O arquivo `render.yaml` configura o serviço e um disco persistente de 1 GB em `/var/data`. O serviço Starter e o disco são pagos. Confira o valor exibido pelo Render antes de criar.
+2. Crie um projeto no plano gratuito do Neon. No Render, abra **New → Blueprint** e conecte o repositório atualizado. O `render.yaml` usa o serviço gratuito e solicita `DATABASE_URL`. Cole nesse campo a string de conexão do Neon, incluindo SSL, e mantenha esse valor fora do repositório.
 3. Quando o serviço estiver ativo, abra a URL HTTPS exibida no Render. Use o usuário `fazenda` e o valor de `APP_PASSWORD` na aba **Environment**. O Render gera essa senha na criação. Compartilhe o acesso apenas com quem pode ler e editar os registros.
 4. Faça um lançamento de teste, recarregue a página e confirme a persistência. Exclua o lançamento ou limpe a demonstração após o teste.
 
-Use uma única instância do serviço. Os registros ficam em `/var/data/registros.json`. Mantenha cópias periódicas desse arquivo em local seguro. Para restaurar uma cópia, substitua o arquivo no disco em uma janela sem edições e recarregue a página. A rota `/health` é pública e fornece apenas o estado do serviço.
+Os registros online ficam no Postgres do Neon. A versão local continua usando `data/registros.json`. O serviço gratuito do Render pode demorar no primeiro acesso após um período sem uso. A rota `/health` é pública e fornece apenas o estado do serviço.
 
-[Blueprints do Render](https://render.com/docs/blueprint-spec) · [Discos persistentes](https://render.com/docs/disks)
+[Blueprints do Render](https://render.com/docs/blueprint-spec) · [Render gratuito](https://render.com/docs/free) · [Planos Neon](https://neon.com/pricing)
 
 ## Ler os indicadores
 
